@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Smart Traffic Prediction</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #f0f2f5;
+            color: #1a1a1a;
+        }
+
+        /* ── TOP BAR ── */
+        .topbar {
+            background: #1a1a2e;
+            color: white;
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .topbar h1 { font-size: 1.2rem; font-weight: 600; letter-spacing: 0.3px; }
+        .topbar .time-badge {
+            font-size: 0.82rem;
+            background: rgba(255,255,255,0.12);
+            padding: 5px 12px;
+            border-radius: 20px;
+            letter-spacing: 0.3px;
+        }
+
+        /* ── LAYOUT ── */
+        .layout {
+            display: flex;
+            height: calc(100vh - 52px);
+        }
+
+        /* ── SIDEBAR ── */
+        .sidebar {
+            width: 360px;
+            min-width: 320px;
+            background: white;
+            overflow-y: auto;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            box-shadow: 2px 0 8px rgba(0,0,0,0.06);
+            z-index: 10;
+        }
+
+        .section-title {
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: #888;
+            margin-bottom: 6px;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 6px;
+        }
+        input {
+            flex: 1;
+            padding: 9px 12px;
+            border: 1.5px solid #dde1e7;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            outline: none;
+            transition: border 0.2s;
+            background: #fafafa;
+        }
+        input:focus { border-color: #4361ee; background: white; }
+
+        .btn {
+            padding: 9px 16px;
+            background: #4361ee;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.88rem;
+            font-weight: 500;
+            white-space: nowrap;
+            transition: background 0.2s, opacity 0.2s;
+        }
+        .btn:hover    { background: #3451d1; }
+        .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+        /* ── METRIC CARDS ── */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        .metric-card {
+            background: #f7f8fc;
+            border: 1px solid #eaecf4;
+            border-radius: 10px;
+            padding: 11px 13px;
+        }
+        .metric-card .label {
+            font-size: 0.72rem;
+            color: #888;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+        }
+        .metric-card .value {
+            font-size: 1.18rem;
+            font-weight: 700;
+            color: #1a1a2e;
+            line-height: 1.2;
+        }
+        .metric-card .sub {
+            font-size: 0.75rem;
+            color: #999;
+            margin-top: 2px;
+        }
+        .metric-card.highlight {
+            grid-column: span 2;
+        }
+
+        /* ── STATUS BADGE ── */
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.88rem;
+            font-weight: 600;
+        }
+        .status-badge.free     { background: #e6f9ee; color: #1a6b33; }
+        .status-badge.light    { background: #e8f5e9; color: #2e7d32; }
+        .status-badge.moderate { background: #fff8e1; color: #7a4500; }
+        .status-badge.heavy    { background: #fdecea; color: #7d1a16; }
+
+        /* ── CONGESTION BAR ── */
+        .cong-bar-wrap {
+            margin-top: 4px;
+        }
+        .cong-bar-track {
+            height: 8px;
+            background: #eee;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+        .cong-bar-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.5s ease;
+        }
+
+        /* ── SPEED BAR ── */
+        .speed-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.82rem;
+            color: #555;
+        }
+        .speed-bar-track {
+            flex: 1;
+            height: 6px;
+            background: #eee;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        .speed-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.5s ease;
+        }
+
+        /* ── DIVIDER ── */
+        .divider { border: none; border-top: 1px solid #eaecf4; margin: 2px 0; }
+
+        /* ── DATA SOURCE TAG ── */
+        .source-tag {
+            font-size: 0.75rem;
+            color: #aaa;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .source-tag .dot-live {
+            width: 7px; height: 7px;
+            background: #22c55e;
+            border-radius: 50%;
+            display: inline-block;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%,100% { opacity: 1; }
+            50%      { opacity: 0.4; }
+        }
+
+        /* ── LEGEND ── */
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.78rem;
+            color: #555;
+        }
+        .legend-dot {
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        /* ── MAP ── */
+        #map { flex: 1; }
+
+        /* ── PLACEHOLDER ── */
+        .placeholder {
+            text-align: center;
+            color: #bbb;
+            font-size: 0.88rem;
+            padding: 20px 0;
+        }
+        .placeholder svg { margin-bottom: 8px; opacity: 0.3; }
+
+        /* ── SCROLLBAR ── */
+        .sidebar::-webkit-scrollbar { width: 4px; }
+        .sidebar::-webkit-scrollbar-thumb { background: #dde1e7; border-radius: 2px; }
+    </style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+    <h1>🚦 Smart Traffic Prediction — Bangalore</h1>
+    <div class="time-badge" id="liveClock">Loading...</div>
+</div>
+
+<div class="layout">
+
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+
+        <!-- Area search -->
+        <div>
+            <div class="section-title">Area Traffic</div>
+            <div class="input-group">
+                <input id="area" placeholder="e.g. Koramangala" onkeydown="if(event.key==='Enter') predict()">
+                <button class="btn" id="btnArea" onclick="predict()">Predict</button>
+            </div>
+        </div>
+
+        <!-- Area results panel -->
+        <div id="areaResult">
+            <div class="placeholder">
+                <div>Enter an area to see traffic metrics</div>
+            </div>
+        </div>
+
+        <hr class="divider">
+
+        <!-- Route search -->
+        <div>
+            <div class="section-title">Route Traffic</div>
+            <div class="input-group" style="margin-bottom:6px">
+                <input id="src" placeholder="From (e.g. Indiranagar)" onkeydown="if(event.key==='Enter') predictRoute()">
+            </div>
+            <div class="input-group">
+                <input id="dst" placeholder="To (e.g. Whitefield)" onkeydown="if(event.key==='Enter') predictRoute()">
+                <button class="btn" id="btnRoute" onclick="predictRoute()">Go</button>
+            </div>
+        </div>
+
+        <!-- Route summary -->
+        <div id="routeSummary"></div>
+
+        <hr class="divider">
+
+        <!-- Legend -->
+        <div>
+            <div class="section-title">Legend</div>
+            <div class="legend">
+                <div class="legend-item"><span class="legend-dot" style="background:#22a84a"></span> Free flow</div>
+                <div class="legend-item"><span class="legend-dot" style="background:#84cc16"></span> Light</div>
+                <div class="legend-item"><span class="legend-dot" style="background:#f5a623"></span> Moderate</div>
+                <div class="legend-item"><span class="legend-dot" style="background:#e03b2e"></span> Heavy</div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- MAP -->
+    <div id="map"></div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+// LIVE CLOCK
+// ─────────────────────────────────────────────
+function updateClock() {
+    const now = new Date();
+    const opts = { timeZone:'Asia/Kolkata', weekday:'short', day:'2-digit',
+                   month:'short', hour:'2-digit', minute:'2-digit', hour12:true };
+    document.getElementById('liveClock').textContent = now.toLocaleString('en-IN', opts);
+}
+updateClock();
+setInterval(updateClock, 30000);
+
+// ─────────────────────────────────────────────
+// MAP SETUP
+// ─────────────────────────────────────────────
+const map = L.map('map').setView([12.9716, 77.5946], 12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap'
+}).addTo(map);
+
+let routeLayers = [];
+let areaMarker;
+
+// ─────────────────────────────────────────────
+// COLOUR HELPERS  (based on congestion %)
+// ─────────────────────────────────────────────
+function getColor(congPct) {
+    if (congPct < 25) return "#22a84a";
+    if (congPct < 50) return "#84cc16";
+    if (congPct < 75) return "#f5a623";
+    return "#e03b2e";
+}
+
+function getStatusClass(status) {
+    const s = status.toLowerCase();
+    if (s.includes("free"))     return "free";
+    if (s.includes("light"))    return "light";
+    if (s.includes("moderate")) return "moderate";
+    return "heavy";
+}
+
+function getStatusEmoji(status) {
+    const s = status.toLowerCase();
+    if (s.includes("free"))     return "🟢";
+    if (s.includes("light"))    return "🟡";
+    if (s.includes("moderate")) return "🟠";
+    return "🔴";
+}
+
+// ─────────────────────────────────────────────
+// CONGESTION BAR HTML
+// ─────────────────────────────────────────────
+function congBar(pct) {
+    const color = getColor(pct);
+    return `
+        <div class="cong-bar-wrap">
+            <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:#555">
+                <span>Congestion</span><span style="font-weight:600;color:${color}">${pct}%</span>
+            </div>
+            <div class="cong-bar-track">
+                <div class="cong-bar-fill" style="width:${pct}%;background:${color}"></div>
+            </div>
+        </div>`;
+}
+
+// ─────────────────────────────────────────────
+// SPEED BAR HTML
+// ─────────────────────────────────────────────
+function speedBar(current, freeflow) {
+    if (!current || !freeflow) return "";
+    const pct   = Math.round(Math.min(current / freeflow, 1) * 100);
+    const color = pct > 70 ? "#22a84a" : pct > 40 ? "#f5a623" : "#e03b2e";
+    return `
+        <div class="speed-row">
+            <span style="min-width:80px;font-weight:600">${current} km/h</span>
+            <div class="speed-bar-track">
+                <div class="speed-bar-fill" style="width:${pct}%;background:${color}"></div>
+            </div>
+            <span style="min-width:60px;text-align:right;color:#aaa">/ ${freeflow} km/h</span>
+        </div>`;
+}
+
+// ─────────────────────────────────────────────
+// BUILD FULL METRICS PANEL (area result)
+// ─────────────────────────────────────────────
+function buildMetricsPanel(d, title) {
+    const color     = getColor(d.congestion_pct);
+    const stClass   = getStatusClass(d.status);
+    const stEmoji   = getStatusEmoji(d.status);
+    const isLive    = d.data_source === "TomTom Traffic API";
+    const delayMins = d.current_speed_kmh && d.freeflow_speed_kmh
+        ? Math.round((d.delay_factor - 1) * 100) + "% slower"
+        : "";
+
+    return `
+        <div>
+            <div style="font-size:1rem;font-weight:700;margin-bottom:8px">${title}</div>
+
+            <!-- Status badge -->
+            <div style="margin-bottom:10px">
+                <span class="status-badge ${stClass}">${stEmoji} ${d.status}</span>
+            </div>
+
+            <!-- Time context -->
+            <div style="font-size:0.8rem;color:#777;margin-bottom:10px">
+                ${d.date} &nbsp;·&nbsp; ${d.time} &nbsp;·&nbsp; ${d.day}
+                <span style="background:#eef;color:#4361ee;padding:2px 7px;border-radius:10px;margin-left:6px;font-size:0.75rem">${d.period}</span>
+            </div>
+
+            <!-- 4-metric grid -->
+            <div class="metrics-grid">
+
+                <div class="metric-card">
+                    <div class="label">Vehicles (15 min)</div>
+                    <div class="value">${d.vehicles_predicted_15min.toLocaleString()}</div>
+                    <div class="sub">predicted ahead</div>
+                </div>
+
+                <div class="metric-card">
+                    <div class="label">Congestion</div>
+                    <div class="value" style="color:${color}">${d.congestion_pct}%</div>
+                    <div class="sub">${d.status}</div>
+                </div>
+
+                ${d.current_speed_kmh != null ? `
+                <div class="metric-card">
+                    <div class="label">Current Speed</div>
+                    <div class="value">${d.current_speed_kmh} <span style="font-size:0.85rem;font-weight:400">km/h</span></div>
+                    <div class="sub">free-flow: ${d.freeflow_speed_kmh} km/h</div>
+                </div>` : ""}
+
+                ${d.speed_drop_pct != null ? `
+                <div class="metric-card">
+                    <div class="label">Speed Drop</div>
+                    <div class="value" style="color:${color}">${d.speed_drop_pct}%</div>
+                    <div class="sub">${delayMins}</div>
+                </div>` : ""}
+
+                <div class="metric-card highlight">
+                    ${congBar(d.congestion_pct)}
+                    ${speedBar(d.current_speed_kmh, d.freeflow_speed_kmh)}
+                </div>
+
+            </div>
+
+            <!-- Source tag -->
+            <div class="source-tag" style="margin-top:8px">
+                ${isLive ? '<span class="dot-live"></span> Live — TomTom Traffic API' : '⚠️ Estimated (TomTom unavailable)'}
+                ${d.confidence != null ? `&nbsp;·&nbsp; confidence ${Math.round(d.confidence*100)}%` : ""}
+            </div>
+        </div>`;
+}
+
+// ─────────────────────────────────────────────
+// POPUP HTML for map markers/segments
+// ─────────────────────────────────────────────
+function buildPopup(d, label) {
+    const color = getColor(d.congestion_pct);
+    return `
+        <b>${label}</b><br>
+        <span style="color:${color};font-weight:600">${d.status}</span><br>
+        <table style="font-size:0.82rem;margin-top:4px;border-collapse:collapse">
+            <tr><td style="color:#888;padding-right:8px">Congestion</td><td><b>${d.congestion_pct}%</b></td></tr>
+            <tr><td style="color:#888;padding-right:8px">Vehicles (15 min)</td><td><b>${d.vehicles_predicted_15min.toLocaleString()}</b></td></tr>
+            ${d.current_speed_kmh != null ? `<tr><td style="color:#888;padding-right:8px">Speed</td><td><b>${d.current_speed_kmh} km/h</b> / ${d.freeflow_speed_kmh} km/h</td></tr>` : ""}
+            ${d.speed_drop_pct != null ? `<tr><td style="color:#888;padding-right:8px">Speed drop</td><td><b>${d.speed_drop_pct}%</b></td></tr>` : ""}
+            <tr><td style="color:#888;padding-right:8px">Time</td><td>${d.time} · ${d.period}</td></tr>
+        </table>`;
+}
+
+// ─────────────────────────────────────────────
+// LOADING STATE
+// ─────────────────────────────────────────────
+document.getElementById("btnArea").dataset.label  = "Predict";
+document.getElementById("btnRoute").dataset.label = "Go";
+
+function setLoading(id, on) {
+    const btn = document.getElementById(id);
+    btn.disabled    = on;
+    btn.textContent = on ? "..." : btn.dataset.label;
+}
+
+// ─────────────────────────────────────────────
+// AREA PREDICTION
+// ─────────────────────────────────────────────
+async function predict() {
+    const area = document.getElementById("area").value.trim();
+    if (!area) return alert("Please enter an area name.");
+
+    setLoading("btnArea", true);
+    document.getElementById("areaResult").innerHTML = `<div class="placeholder">Fetching live data…</div>`;
+
+    try {
+        const res  = await fetch("http://127.0.0.1:5000/predict_area", {
+            method: "POST", headers: {"Content-Type":"application/json"},
+            body: JSON.stringify({ area })
+        });
+        const d = await res.json();
+        if (d.error) { alert(d.error); return; }
+
+        const color = getColor(d.congestion_pct);
+
+        if (areaMarker) map.removeLayer(areaMarker);
+        areaMarker = L.circleMarker([d.lat, d.lon], {
+            radius: 14, color, fillColor: color, fillOpacity: 0.85, weight: 2
+        }).addTo(map).bindPopup(buildPopup(d, area)).openPopup();
+        map.setView([d.lat, d.lon], 14);
+
+        document.getElementById("areaResult").innerHTML = buildMetricsPanel(d, area);
+
+    } catch(e) {
+        alert("Could not connect to API. Is Flask running?");
+        document.getElementById("areaResult").innerHTML = "";
+    } finally {
+        setLoading("btnArea", false);
+    }
+}
+
+// ─────────────────────────────────────────────
+// ROUTE PREDICTION
+// ─────────────────────────────────────────────
+async function predictRoute() {
+    const src = document.getElementById("src").value.trim();
+    const dst = document.getElementById("dst").value.trim();
+    if (!src || !dst) return alert("Please enter both source and destination.");
+
+    setLoading("btnRoute", true);
+    routeLayers.forEach(l => map.removeLayer(l));
+    routeLayers = [];
+    document.getElementById("routeSummary").innerHTML =
+        `<div class="placeholder">Fetching route data…</div>`;
+
+    try {
+        const res  = await fetch("http://127.0.0.1:5000/predict_route", {
+            method: "POST", headers: {"Content-Type":"application/json"},
+            body: JSON.stringify({ source: src, destination: dst })
+        });
+        const data = await res.json();
+        if (data.error) { alert(data.error); return; }
+
+        // Draw coloured segments
+        for (let i = 0; i < data.route.length - 1; i++) {
+            const p1  = data.route[i];
+            const p2  = data.route[i + 1];
+            const col = getColor(p1.congestion_pct);
+
+            const seg = L.polyline([[p1.lat, p1.lon],[p2.lat, p2.lon]], {
+                color: col, weight: 6, opacity: 0.9
+            }).addTo(map);
+            seg.bindPopup(buildPopup(p1, `Segment ${i+1}`));
+            routeLayers.push(seg);
+        }
+
+        map.fitBounds(data.route.map(p => [p.lat, p.lon]), {padding:[30,30]});
+
+        // Route summary stats
+        const points       = data.route;
+        const avgCong      = Math.round(points.reduce((s,p) => s + p.congestion_pct, 0) / points.length);
+        const avgSpeed     = points[0].current_speed_kmh != null
+            ? Math.round(points.reduce((s,p) => s + (p.current_speed_kmh||0), 0) / points.length)
+            : null;
+        const totalVeh     = Math.round(points.reduce((s,p) => s + p.vehicles_predicted_15min, 0) / points.length);
+        const worstPt      = points.reduce((a,b) => b.congestion_pct > a.congestion_pct ? b : a);
+        const worstColor   = getColor(worstPt.congestion_pct);
+        const overallColor = getColor(avgCong);
+
+        document.getElementById("routeSummary").innerHTML = `
+            <div style="font-size:0.95rem;font-weight:700;margin-bottom:8px">
+                ${src} → ${dst}
+            </div>
+            <div style="font-size:0.8rem;color:#777;margin-bottom:10px">
+                ${data.date} · ${data.time} · ${data.period}
+            </div>
+            <div class="metrics-grid">
+                <div class="metric-card">
+                    <div class="label">Avg Congestion</div>
+                    <div class="value" style="color:${overallColor}">${avgCong}%</div>
+                    <div class="sub">across route</div>
+                </div>
+                ${avgSpeed != null ? `
+                <div class="metric-card">
+                    <div class="label">Avg Speed</div>
+                    <div class="value">${avgSpeed} <span style="font-size:0.85rem;font-weight:400">km/h</span></div>
+                    <div class="sub">along route</div>
+                </div>` : ""}
+                <div class="metric-card">
+                    <div class="label">Avg Vehicles</div>
+                    <div class="value">${totalVeh.toLocaleString()}</div>
+                    <div class="sub">per segment (15 min)</div>
+                </div>
+                <div class="metric-card">
+                    <div class="label">Worst Spot</div>
+                    <div class="value" style="color:${worstColor}">${worstPt.congestion_pct}%</div>
+                    <div class="sub">${worstPt.status}</div>
+                </div>
+                <div class="metric-card highlight">
+                    ${congBar(avgCong)}
+                </div>
+            </div>`;
+
+    } catch(e) {
+        alert("Could not connect to API. Is Flask running?");
+        document.getElementById("routeSummary").innerHTML = "";
+    } finally {
+        setLoading("btnRoute", false);
+    }
+}
+</script>
+</body>
+</html>
